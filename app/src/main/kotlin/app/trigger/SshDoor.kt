@@ -30,6 +30,7 @@ class SshDoor(override var id: Int, override var name: String) : Door() {
 
     var register_url = ""
     var ssids = ""
+    var wifi_password = ""
     var timeout = 5000 // milliseconds
     var passphrase_tmp = ""
 
@@ -83,6 +84,7 @@ class SshDoor(override var id: Int, override var name: String) : Door() {
 
         obj.put("register_url", register_url)
         obj.put("ssids", ssids)
+        obj.put("wifi_password", wifi_password)
         obj.put("timeout", timeout)
 
         return obj
@@ -117,6 +119,7 @@ class SshDoor(override var id: Int, override var name: String) : Door() {
 
             setup.register_url = obj.optString("register_url", "")
             setup.ssids = obj.optString("ssids", "")
+            setup.wifi_password = obj.optString("wifi_password", "")
             setup.timeout = obj.optInt("timeout", 5000)
 
             return setup

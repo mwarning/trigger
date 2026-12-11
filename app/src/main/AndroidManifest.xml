@@ -21,6 +21,8 @@
     <!-- Check if communication is possible -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- needed for ConnectivityManager.requestNetwork() to use a WiFi without internet access -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <!-- Scan QR-Code -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <!-- For MQTT -->
