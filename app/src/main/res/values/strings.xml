@@ -124,6 +124,7 @@
     <string name="setting_ssh_key_pair">Key Pair</string>
     <string name="setting_unknown_status_image">Unknown Status Image</string>
     <string name="setting_wlan_ssids">WLAN SSIDs</string>
+    <string name="setting_wlan_password">WLAN Password (optional)</string>
     <string name="ssh_key_import_failed">Import Failed</string>
     <string name="title_door">Door: %s</string>
     <string name="title_license">License</string>

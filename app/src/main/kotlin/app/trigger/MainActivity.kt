@@ -64,6 +64,8 @@ class MainActivity : AppCompatActivity(), OnTaskCompleted {
     private lateinit var state_unknown_default_image: Bitmap
     private lateinit var builder: AlertDialog.Builder
     private var ignore_wifi_check_for_door_id = -1
+    private var pendingWifiDoorId = -1
+    private var pendingWifiDialog: Dialog? = null
 
     enum class Action {
         OPEN_DOOR,
@@ -258,7 +260,17 @@ class MainActivity : AppCompatActivity(), OnTaskCompleted {
 
     override fun onPause() {
         unregisterReceiver(broadcastReceiver)
+        // Note: do not release the requested WiFi network here, the system dialog
+        // of WifiNetworkSpecifier pauses this activity while the request is pending.
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        pendingWifiDialog?.dismiss()
+        pendingWifiDialog = null
+        pendingWifiDoorId = -1
+        WifiTools.releaseNetwork()
+        super.onDestroy()
     }
 
     private fun showMessage(textId: Int) {
@@ -346,12 +358,72 @@ class MainActivity : AppCompatActivity(), OnTaskCompleted {
         }
 
         if (!door.getWiFiRequired()) {
+            // do not route traffic of this door through a (possibly internet-less) WiFi
+            WifiTools.releaseNetwork()
             return true
         }
 
+        val ssids = door.getWiFiSSIDs()
+
+        // the process is already bound to the door's WiFi network
+        if (WifiTools.isBoundTo(ssids)) {
+            return true
+        }
+
+        // request is already in progress
+        if (pendingWifiDoorId == door.id) {
+            return false
+        }
+        pendingWifiDoorId = door.id
+
+        val wifiPassword = (door as? SshDoor)?.wifi_password ?: ""
+
+        // Bind to the door's WiFi network, even if it has no internet access.
+        // Only let the system connect to another network on explicit user actions.
+        WifiTools.requestNetwork(
+            ssids,
+            wifiPassword,
+            allowSpecifier = (action != Action.FETCH_STATE),
+            onSearching = { ssid ->
+                val wifiBuilder = AlertDialog.Builder(this)
+                wifiBuilder.setTitle("Connecting to WLAN")
+                wifiBuilder.setMessage("Connecting to '$ssid' ...")
+                wifiBuilder.setCancelable(false)
+                wifiBuilder.setNegativeButton(android.R.string.cancel) { dialog: DialogInterface, _: Int ->
+                    pendingWifiDoorId = -1
+                    pendingWifiDialog = null
+                    WifiTools.releaseNetwork()
+                    dialog.cancel()
+                }
+                pendingWifiDialog = wifiBuilder.show()
+            },
+            onConnected = {
+                pendingWifiDialog?.dismiss()
+                pendingWifiDialog = null
+                pendingWifiDoorId = -1
+                // now that we are connected, run the action
+                callRequestHandler(action)
+            },
+            onFailed = { msg ->
+                Log.d(TAG, msg)
+                pendingWifiDialog?.dismiss()
+                pendingWifiDialog = null
+                pendingWifiDoorId = -1
+                showWifiIgnoreDialog(door, action)
+            }
+        )
+        return false
+    }
+
+    private fun showWifiIgnoreDialog(door: Door, action: Action) {
+        if (isFinishing || isDestroyed || getSelectedDoor()?.id != door.id) {
+            return
+        }
+
+        val ssids = door.getWiFiSSIDs()
+        val current_ssid = WifiTools.getCurrentSSID()
+
         if (WifiTools.isConnected()) {
-            val ssids = door.getWiFiSSIDs()
-            val current_ssid = WifiTools.getCurrentSSID()
             if (ssids.isNotEmpty() && !WifiTools.matchSSID(ssids, current_ssid)) {
                 builder.setTitle("Wrong WiFi")
                 builder.setMessage("Connected to wrong network ('$current_ssid') - ignore?")
@@ -363,7 +435,6 @@ class MainActivity : AppCompatActivity(), OnTaskCompleted {
                 }
                 builder.setNegativeButton(R.string.no) { dialog: DialogInterface, id: Int -> dialog.cancel() }
                 builder.show()
-                return false
             }
         } else {
             builder.setTitle("WiFi Disabled")
@@ -376,9 +447,7 @@ class MainActivity : AppCompatActivity(), OnTaskCompleted {
             }
             builder.setNegativeButton(R.string.no) { dialog: DialogInterface, id: Int -> dialog.cancel() }
             builder.show()
-            return false
         }
-        return true
     }
 
     private fun checkSshPassphrase(door: Door, action: Action): Boolean {
