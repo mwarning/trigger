@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Help page and background location strings (English only for now) -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="action_help">Help</string>
+    <string name="title_help">Help</string>
+
+    <!-- background location access (for Gearslip) -->
+    <string name="background_location_title">Location access for the car display</string>
+    <string name="background_location_message">When a door is opened from the car display (Gearslip), the app runs in the background. To find the door WiFi quickly, it needs location access all the time.\n\nOn the next screen, choose \"%1$s\".</string>
+    <string name="background_location_option_default">Allow all the time</string>
+    <string name="background_location_continue">Continue</string>
+    <string name="background_location_not_now">Not now</string>
+    <string name="background_location_granted">Location access all the time is already granted.</string>
+    <string name="background_location_denied">Without location access all the time, connecting to the WiFi from the car display may take longer.</string>
+
+    <!-- help page -->
+    <string name="help_wifi_title">Connecting to the door WiFi</string>
+    <string name="help_wifi_text">If the door WiFi has no internet access, Android may disconnect from it and take a while to rejoin. The app waits for the phone to join the WiFi and asks Android to scan for WiFi networks to speed this up.\n\nAndroid limits how often apps may scan: 4 scans every 2 minutes while the app is open, and only 1 scan every 30 minutes in the background (for example when opening a door from the car display). Scans also need location access.</string>
+
+    <string name="help_background_location_title">Location access for the car display</string>
+    <string name="help_background_location_text">To scan for the door WiFi when a door is opened from the car display (Gearslip), the app needs location access \"all the time\".</string>
+    <string name="help_background_location_button">Allow location access</string>
+
+    <string name="help_scan_throttling_title">Turn off WiFi scan throttling (optional)</string>
+    <string name="help_scan_throttling_text">To remove the scan limits completely, turn off WiFi scan throttling in the developer options. This affects all apps and can slightly increase battery use. The names of the menu entries may differ depending on the phone.\n\n1. Enable the developer options: open Settings → About phone and tap \"Build number\" seven times.\n\n2. Open Settings → System → Developer options.\n\n3. In the \"Networking\" section, turn off \"Wi-Fi scan throttling\".</string>
+    <string name="help_scan_throttling_button">Open developer options</string>
+    <string name="help_developer_options_unavailable">Developer options are not enabled yet, see step 1.</string>
+</resources>

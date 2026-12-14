@@ -393,6 +393,24 @@ object Settings {
         return sharedPreferences.getInt("spinnerSelectedItemId", -1)
     }
 
+    // set once the app has been started on a car display via Gearslip
+    fun storeGearslipUsed() {
+        sharedPreferences.edit().putBoolean("gearslipUsed", true).apply()
+    }
+
+    fun isGearslipUsed(): Boolean {
+        return sharedPreferences.getBoolean("gearslipUsed", false)
+    }
+
+    // the user was asked once (automatically) for background location access
+    fun storeBackgroundLocationAsked() {
+        sharedPreferences.edit().putBoolean("backgroundLocationAsked", true).apply()
+    }
+
+    fun isBackgroundLocationAsked(): Boolean {
+        return sharedPreferences.getBoolean("backgroundLocationAsked", false)
+    }
+
     // add to list and store to preferences
     fun storeDoorSetup(door: Door): Boolean {
         if (door.id < 0) {

@@ -49,6 +49,7 @@ class MainActivity : AppCompatActivity(), OnTaskCompleted {
     private lateinit var state_closed_default_image: Bitmap
     private lateinit var state_disabled_default_image: Bitmap
     private lateinit var state_unknown_default_image: Bitmap
+    private val locationPermissionHelper = LocationPermissionHelper(this)
     private val runner = DoorActionRunner(
         this,
         this,
@@ -245,6 +246,8 @@ class MainActivity : AppCompatActivity(), OnTaskCompleted {
         intentFilter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION)
         registerReceiver(broadcastReceiver, intentFilter)
         super.onResume()
+        // faster WiFi connection when opening doors from the car display
+        locationPermissionHelper.requestOnceForGearslip()
     }
 
     override fun onPause() {
@@ -408,6 +411,11 @@ class MainActivity : AppCompatActivity(), OnTaskCompleted {
         }
         if (id == R.id.action_about) {
             val i = Intent(this, AboutActivity::class.java)
+            startActivity(i)
+            return true
+        }
+        if (id == R.id.action_help) {
+            val i = Intent(this, HelpActivity::class.java)
             startActivity(i)
             return true
         }

@@ -481,12 +481,6 @@ class SetupActivity : AppCompatActivity() {
                 door.ssids = newValue
                 initViews()
             })
-
-        setupTextView(R.id.wlanPasswordTextView, R.string.setting_wlan_password, door.wifi_password,
-            { newValue ->
-                door.wifi_password = newValue
-                initViews()
-            })
     }
 
     private fun initBluetoothViews(door: BluetoothDoor) {

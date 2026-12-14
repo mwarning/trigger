@@ -36,6 +36,11 @@
         android:orderInCategory="7"
         android:icon="@drawable/ic_action_about" />
 
+    <item android:id="@+id/action_help"
+        android:title="@string/action_help"
+        android:orderInCategory="8"
+        android:icon="@drawable/ic_action_about" />
+
     <item android:id="@+id/action_about"
         android:title="@string/action_about"
         android:orderInCategory="8"

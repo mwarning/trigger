@@ -12,7 +12,6 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
-import android.net.wifi.WifiNetworkSpecifier
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -21,8 +20,11 @@ object WifiTools {
     private const val TAG = "WifiTools"
     // time to wait for an already connected WiFi network to show up
     private const val EXISTING_NETWORK_TIMEOUT_MS = 2_000L
-    // time the user has to confirm the system dialog when using WifiNetworkSpecifier
-    private const val SPECIFIER_TIMEOUT_MS = 30_000
+    // Interval between retries while waiting for the device to join the WiFi.
+    // Android allows 4 scans per 2 minutes, so the scans cover about 23 seconds.
+    private const val RETRY_INTERVAL_MS = 7_000L
+    // give up after about one minute
+    private const val MAX_RETRIES = 9
 
     private var wifiManager: WifiManager? = null
     private var connectivityManager: ConnectivityManager? = null
@@ -127,17 +129,25 @@ object WifiTools {
     * and bind this process to it, so that all sockets use that WiFi network
     * even if it has no internet access and mobile data is the default network.
     *
-    * 1. Try a WiFi network the device is already connected to (no user interaction).
-    * 2. If that fails and allowSpecifier is set, ask the system to connect to the first
-    *    SSID via WifiNetworkSpecifier (Android 10+, shows a system dialog).
+    * 1. Use a WiFi network the device is already connected to (no user interaction).
+    * 2. If there is none after a short delay and keepTrying is set, wait for the device
+    *    to join the WiFi on its own (saved network): every RETRY_INTERVAL_MS the request
+    *    is renewed and a WiFi scan is triggered, up to MAX_RETRIES times.
+    *    If the device is not connected to any WiFi at all, the first scan is triggered
+    *    right away. This matters in the background (Gearslip), where Android allows
+    *    only one scan per 30 minutes.
+    *
+    * Note: WifiNetworkSpecifier is not used on purpose. While such a request is active,
+    * Android stops auto-joining saved networks, so the device would not connect to the
+    * (saved) door WiFi until the request times out.
     *
     * All callbacks are invoked on the main thread.
     */
     fun requestNetwork(
         ssids: String,
-        password: String,
-        allowSpecifier: Boolean,
+        keepTrying: Boolean,
         onSearching: (ssid: String) -> Unit,
+        onRetry: (ssid: String, attempt: Int) -> Unit,
         onConnected: () -> Unit,
         onFailed: (message: String) -> Unit
     ) {
@@ -151,6 +161,7 @@ object WifiTools {
         releaseNetwork()
         val generation = ++requestGeneration
         val firstSSID = ssids.split(",").map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        val ssidLabel = firstSSID.ifEmpty { "(any)" }
 
         fun isCurrent() = (generation == requestGeneration)
 
@@ -175,55 +186,17 @@ object WifiTools {
             onFailed(message)
         }
 
-        // Phase 2: let the system connect to the SSID
-        fun requestWithSpecifier() {
-            if (!isCurrent() || boundNetwork != null) {
-                return
-            }
-
-            if (!allowSpecifier || firstSSID.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                fail("Not connected to WiFi network '${firstSSID.ifEmpty { "(any)" }}'")
-                return
-            }
-
-            unregisterCallback()
-            onSearching(firstSSID)
-
-            val specifier = WifiNetworkSpecifier.Builder()
-                .setSsid(firstSSID)
-                .apply { if (password.isNotEmpty()) setWpa2Passphrase(password) }
-                .build()
-
-            val request = NetworkRequest.Builder()
-                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .setNetworkSpecifier(specifier)
-                .build()
-
-            val callback = object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    mainHandler.post { bind(network) }
-                }
-
-                override fun onUnavailable() {
-                    mainHandler.post { fail("Unable to connect to WiFi network '$firstSSID'") }
-                }
-
-                override fun onLost(network: Network) {
-                    mainHandler.post { onNetworkLost(network) }
+        fun schedule(delayMs: Long, block: () -> Unit) {
+            cancelTimeout()
+            val runnable = Runnable {
+                if (isCurrent() && boundNetwork == null) {
+                    block()
                 }
             }
-
-            activeNetworkCallback = callback
-            try {
-                cm.requestNetwork(request, callback, SPECIFIER_TIMEOUT_MS)
-            } catch (e: Exception) {
-                activeNetworkCallback = null
-                fail("WiFi request failed: ${e.message}")
-            }
+            timeoutRunnable = runnable
+            mainHandler.postDelayed(runnable, delayMs)
         }
 
-        // Phase 1: use a WiFi network we are already connected to.
         // Not requiring NET_CAPABILITY_INTERNET makes this match WiFi networks without
         // internet access, even if they are not the default network.
         val request = NetworkRequest.Builder()
@@ -251,34 +224,89 @@ object WifiTools {
             }
         }
 
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                mainHandler.post { tryBind(network) }
+        // (Re-)register the network request, returns false on failure.
+        fun registerRequest(): Boolean {
+            unregisterCallback()
+
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    mainHandler.post { tryBind(network) }
+                }
+
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                    // the SSID might not be known yet in onAvailable
+                    mainHandler.post { tryBind(network) }
+                }
+
+                override fun onLost(network: Network) {
+                    mainHandler.post { onNetworkLost(network) }
+                }
             }
 
-            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                // the SSID might not be known yet in onAvailable
-                mainHandler.post { tryBind(network) }
-            }
-
-            override fun onLost(network: Network) {
-                mainHandler.post { onNetworkLost(network) }
+            activeNetworkCallback = callback
+            return try {
+                cm.requestNetwork(request, callback)
+                true
+            } catch (e: Exception) {
+                // e.g. SecurityException if CHANGE_NETWORK_STATE is missing
+                activeNetworkCallback = null
+                fail("WiFi request failed: ${e.message}")
+                false
             }
         }
 
-        activeNetworkCallback = callback
-        try {
-            cm.requestNetwork(request, callback)
-        } catch (e: Exception) {
-            // e.g. SecurityException if CHANGE_NETWORK_STATE is missing
-            activeNetworkCallback = null
-            fail("WiFi request failed: ${e.message}")
+        fun retry(attempt: Int) {
+            if (attempt > MAX_RETRIES) {
+                fail("WiFi network '$ssidLabel' not found")
+                return
+            }
+            Log.d(TAG, "Waiting for WiFi '$ssidLabel', attempt $attempt")
+            onRetry(ssidLabel, attempt)
+            // a scan makes the device find and auto-join the saved WiFi sooner
+            startScan()
+            if (registerRequest()) {
+                schedule(RETRY_INTERVAL_MS) { retry(attempt + 1) }
+            }
+        }
+
+        // Not on any WiFi: scan right away instead of after EXISTING_NETWORK_TIMEOUT_MS.
+        // If a WiFi is connected, do not waste a scan, it is most likely the door WiFi.
+        val scannedEarly = keepTrying && !hasWifiNetwork()
+        if (scannedEarly) {
+            startScan()
+        }
+
+        if (!registerRequest()) {
             return
         }
 
-        val runnable = Runnable { requestWithSpecifier() }
-        timeoutRunnable = runnable
-        mainHandler.postDelayed(runnable, EXISTING_NETWORK_TIMEOUT_MS)
+        schedule(EXISTING_NETWORK_TIMEOUT_MS) {
+            if (keepTrying) {
+                onSearching(ssidLabel)
+                if (!scannedEarly) {
+                    startScan()
+                }
+                schedule(RETRY_INTERVAL_MS) { retry(1) }
+            } else {
+                fail("Not connected to WiFi network '$ssidLabel'")
+            }
+        }
+    }
+
+    // True if the device is connected to any WiFi network (with or without internet).
+    @Suppress("DEPRECATION")
+    private fun hasWifiNetwork(): Boolean {
+        val cm = connectivityManager ?: return false
+        return cm.allNetworks.any {
+            cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }
+    }
+
+    // Ask for a WiFi scan. Android throttles this (4 scans per 2 minutes for
+    // foreground apps), extra requests are ignored, which is fine.
+    @Suppress("DEPRECATION")
+    private fun startScan() {
+        runCatching { wifiManager?.startScan() }
     }
 
     private fun onNetworkLost(network: Network) {

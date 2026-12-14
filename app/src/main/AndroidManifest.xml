@@ -7,6 +7,8 @@
     <!-- Read WiFi SSID (ACCESS_COARSE_LOCATION was sufficient before Android 10) -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- WiFi scans in the background, when opening a door from the car display (Gearslip) -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
 
     <!-- For Bluetooth access -->
     <uses-permission android:name="android.permission.BLUETOOTH" />
@@ -20,6 +22,8 @@
 
     <!-- Check if communication is possible -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- needed for WifiManager.startScan() to find the door WiFi sooner -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- needed for ConnectivityManager.requestNetwork() to use a WiFi without internet access -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
@@ -64,6 +68,10 @@
         <activity
             android:name=".AboutActivity"
             android:label="@string/action_about"
+            android:exported="false" />
+        <activity
+            android:name=".HelpActivity"
+            android:label="@string/action_help"
             android:exported="false" />
         <activity
             android:name=".QRShowActivity"

@@ -52,6 +52,7 @@
     <string name="manage_tls_server_certificate">TLS Server Zertifikat Verwalten</string>
     <string name="menu_about">Über</string>
     <string name="missing_bluetooth_permission">Bluetooth Scan Erlaubnis notwenig um Bluetooth nutzen zu können.</string>
+    <string name="missing_location_permission">Ohne Standortberechtigung kann die Verbindung mit dem WLAN länger dauern.</string>
     <string name="missing_camera_permission">CameraErlaubnisse notwenig um QR-Codes scannen zu können.</string>
     <string name="no">Nein</string>
     <string name="ok_button">Ok</string>

@@ -55,6 +55,7 @@
     <string name="manage_tls_server_certificate">Manage TLS Server Certificate</string>
     <string name="menu_about">About</string>
     <string name="missing_bluetooth_permission">Bluetooth scan permissions required for using Bluetooth.</string>
+    <string name="missing_location_permission">Without location permission, connecting to the WiFi may take longer.</string>
     <string name="missing_camera_permission">Camera permissions required for QR code scan.</string>
     <string name="no">No</string>
     <string name="ok_button">Ok</string>
@@ -124,7 +125,6 @@
     <string name="setting_ssh_key_pair">Key Pair</string>
     <string name="setting_unknown_status_image">Unknown Status Image</string>
     <string name="setting_wlan_ssids">WLAN SSIDs</string>
-    <string name="setting_wlan_password">WLAN Password (optional)</string>
     <string name="ssh_key_import_failed">Import Failed</string>
     <string name="title_door">Door: %s</string>
     <string name="title_license">License</string>
@@ -143,7 +143,9 @@
     <string name="gearslip_open_again">Open again</string>
     <string name="gearslip_grant_bluetooth_permission">Bluetooth permission missing. Open the door once from the phone to grant it.</string>
     <string name="gearslip_searching_wifi">Searching WiFi…</string>
-    <string name="gearslip_connecting_wifi">Connecting to WiFi \'%1$s\' (confirm on the phone if asked)…</string>
+    <string name="gearslip_connecting_wifi">Waiting for WiFi \'%1$s\'…</string>
+    <string name="gearslip_connecting_wifi_no_location">Waiting for WiFi \'%1$s\'… Allow location access all the time on the phone (Help) for a faster connection.</string>
+    <string name="gearslip_waiting_wifi">Waiting for WiFi \'%1$s\' (retry %2$d)…</string>
     <string name="gearslip_passphrase_required">SSH key passphrase required</string>
     <string name="gearslip_enter_passphrase">SSH key passphrase for %1$s</string>
 </resources>

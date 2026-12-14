@@ -8,6 +8,7 @@ package app.trigger
 import android.Manifest
 import android.app.Dialog
 import android.content.DialogInterface
+import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Button
 import android.widget.EditText
@@ -15,6 +16,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import app.trigger.MainActivity.Action
 import app.trigger.bluetooth.BluetoothRequestHandler
 import app.trigger.https.HttpsRequestHandler
@@ -44,6 +46,27 @@ class DoorActionRunner(
     private var pendingWifiDialog: Dialog? = null
     private var pendingPermissionDoor: Door? = null
     private var pendingPermissionAction: Action? = null
+    // only ask once per session for the location permission
+    private var locationPermissionRequested = false
+
+    // Location permission is needed to trigger WiFi scans (finds the door WiFi
+    // sooner) and to read the WiFi SSID. The action continues either way.
+    private val requestLocationForResult = activity.registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val door = pendingPermissionDoor
+        val action = pendingPermissionAction
+        pendingPermissionDoor = null
+        pendingPermissionAction = null
+
+        if (results.values.none { it }) {
+            showMessage(R.string.missing_location_permission)
+        }
+
+        if (door != null && action != null && isDoorActive(door)) {
+            run(door, action)
+        }
+    }
 
     private val requestBluetoothConnectForResult = activity.registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -135,27 +158,36 @@ class DoorActionRunner(
             return true
         }
 
+        // ask for the location permission on explicit user actions
+        if (action != Action.FETCH_STATE && !locationPermissionRequested && !hasLocationPermission()) {
+            locationPermissionRequested = true
+            pendingPermissionDoor = door
+            pendingPermissionAction = action
+            requestLocationForResult.launch(arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ))
+            return false
+        }
+
         // request is already in progress
         if (pendingWifiDoorId == door.id) {
             return false
         }
         pendingWifiDoorId = door.id
 
-        val wifiPassword = (door as? SshDoor)?.wifi_password ?: ""
-
         // Bind to the door's WiFi network, even if it has no internet access.
-        // Only let the system connect to another network on explicit user actions.
+        // Only wait for the device to join the WiFi on explicit user actions.
         WifiTools.requestNetwork(
             ssids,
-            wifiPassword,
-            allowSpecifier = (action != Action.FETCH_STATE),
+            keepTrying = (action != Action.FETCH_STATE),
             onSearching = { ssid ->
                 if (isActivityGone()) {
                     return@requestNetwork
                 }
                 val wifiBuilder = AlertDialog.Builder(activity)
                 wifiBuilder.setTitle("Connecting to WLAN")
-                wifiBuilder.setMessage("Connecting to '$ssid' ...")
+                wifiBuilder.setMessage("Waiting for '$ssid' ...")
                 wifiBuilder.setCancelable(false)
                 wifiBuilder.setNegativeButton(android.R.string.cancel) { dialog: DialogInterface, _: Int ->
                     dialog.cancel()
@@ -167,6 +199,9 @@ class DoorActionRunner(
                     onActionAborted(door, action)
                 }
                 pendingWifiDialog = wifiBuilder.show()
+            },
+            onRetry = { ssid, attempt ->
+                (pendingWifiDialog as? AlertDialog)?.setMessage("Waiting for '$ssid' ... (retry $attempt)")
             },
             onConnected = {
                 pendingWifiDialog?.dismiss()
@@ -272,6 +307,11 @@ class DoorActionRunner(
         dialog.setOnCancelListener { onActionAborted(door, action) }
         dialog.show()
         return false
+    }
+
+    private fun hasLocationPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
     }
 
     private fun checkBluetoothScanPermissions(door: Door, action: Action): Boolean {

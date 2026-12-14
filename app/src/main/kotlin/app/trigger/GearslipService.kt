@@ -32,7 +32,8 @@ import java.security.Security
  * There are no dialogs on the car display, so this does not use DoorActionRunner:
  * - the SSH key passphrase is asked for with the car keyboard
  * - a missing Bluetooth permission has to be granted in the app on the phone
- * - joining the door's WiFi network might need a confirmation on the phone (Android 10+)
+ * - the door's WiFi is joined by the phone itself; WiFi scans to speed this up need
+ *   location access "all the time", granted in the app on the phone (see HelpActivity)
  *
  * The Gearslip SDK calls all callbacks on the main thread.
  */
@@ -60,6 +61,8 @@ class GearslipService : GearslipAppService(), OnTaskCompleted {
 
     override fun onCarStart() {
         connected = true
+        // the app on the phone then asks for background location access (see LocationPermissionHelper)
+        Settings.storeGearslipUsed()
 
         // single door: open it directly, without showing a list
         val door = getOpenableDoors().singleOrNull()
@@ -186,10 +189,17 @@ class GearslipService : GearslipAppService(), OnTaskCompleted {
         setStatus(door, getString(R.string.gearslip_searching_wifi))
         WifiTools.requestNetwork(
             ssids,
-            (door as? SshDoor)?.wifi_password ?: "",
-            allowSpecifier = true,
+            keepTrying = true,
             onSearching = { ssid ->
-                setStatus(door, getString(R.string.gearslip_connecting_wifi, ssid))
+                if (LocationPermissionHelper.hasBackgroundLocation(this)) {
+                    setStatus(door, getString(R.string.gearslip_connecting_wifi, ssid))
+                } else {
+                    // no WiFi scans possible, waiting might take a while
+                    setStatus(door, getString(R.string.gearslip_connecting_wifi_no_location, ssid))
+                }
+            },
+            onRetry = { ssid, attempt ->
+                setStatus(door, getString(R.string.gearslip_waiting_wifi, ssid, attempt))
             },
             onConnected = {
                 if (connected && door.id in busyDoors) {
