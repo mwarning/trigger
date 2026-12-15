@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.NetworkInfo
@@ -41,6 +42,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
+import androidx.core.content.ContextCompat
 import app.trigger.DoorReply.ReplyCode
 import app.trigger.DoorStatus.StateCode
 import app.trigger.bluetooth.BluetoothRequestHandler
@@ -64,6 +66,11 @@ class MainActivity : AppCompatActivity(), OnTaskCompleted {
     private lateinit var state_unknown_default_image: Bitmap
     private lateinit var builder: AlertDialog.Builder
     private var ignore_wifi_check_for_door_id = -1
+    private var pendingWifiDoorId = -1
+    private var pendingWifiDialog: Dialog? = null
+    private var pendingPermissionAction: Action? = null
+    // only ask once per session for the location permission
+    private var locationPermissionRequested = false
 
     enum class Action {
         OPEN_DOOR,
@@ -261,6 +268,14 @@ class MainActivity : AppCompatActivity(), OnTaskCompleted {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        pendingWifiDialog?.dismiss()
+        pendingWifiDialog = null
+        pendingWifiDoorId = -1
+        WifiTools.releaseNetwork()
+        super.onDestroy()
+    }
+
     private fun showMessage(textId: Int) {
         Toast.makeText(applicationContext, textId, Toast.LENGTH_SHORT).show()
     }
@@ -346,39 +361,137 @@ class MainActivity : AppCompatActivity(), OnTaskCompleted {
         }
 
         if (!door.getWiFiRequired()) {
+            // do not route traffic of this door through a (possibly internet-less) WiFi
+            WifiTools.releaseNetwork()
             return true
         }
 
-        if (WifiTools.isConnected()) {
-            val ssids = door.getWiFiSSIDs()
-            val current_ssid = WifiTools.getCurrentSSID()
-            if (ssids.isNotEmpty() && !WifiTools.matchSSID(ssids, current_ssid)) {
-                builder.setTitle("Wrong WiFi")
-                builder.setMessage("Connected to wrong network ('$current_ssid') - ignore?")
-                builder.setPositiveButton(R.string.yes) { dialog: DialogInterface, id: Int ->
-                    ignore_wifi_check_for_door_id = door.id
-                    // trigger again
-                    callRequestHandler(action)
-                    dialog.cancel()
-                }
-                builder.setNegativeButton(R.string.no) { dialog: DialogInterface, id: Int -> dialog.cancel() }
-                builder.show()
-                return false
-            }
-        } else {
-            builder.setTitle("WiFi Disabled")
-            builder.setMessage("WiFi disabled - ignore?")
-            builder.setPositiveButton(R.string.yes) { dialog: DialogInterface, id: Int ->
-                ignore_wifi_check_for_door_id = door.id
-                // trigger again
-                callRequestHandler(action)
-                dialog.cancel()
-            }
-            builder.setNegativeButton(R.string.no) { dialog: DialogInterface, id: Int -> dialog.cancel() }
-            builder.show()
+        val ssids = door.getWiFiSSIDs()
+
+        // the process is already bound to the door's WiFi network
+        if (WifiTools.isBoundTo(ssids)) {
+            return true
+        }
+
+        // ask for the location permission on explicit user actions
+        if (action != Action.FETCH_STATE && !locationPermissionRequested && !hasLocationPermission()) {
+            locationPermissionRequested = true
+            pendingPermissionAction = action
+            requestLocationForResult.launch(arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ))
             return false
         }
-        return true
+
+        // request is already in progress
+        if (pendingWifiDoorId == door.id) {
+            return false
+        }
+        pendingWifiDoorId = door.id
+
+        // Bind to the door's WiFi network, even if it has no internet access.
+        // Only wait for the device to join the WiFi on explicit user actions.
+        WifiTools.requestNetwork(
+            ssids,
+            keepTrying = (action != Action.FETCH_STATE),
+            onSearching = { ssid ->
+                if (isFinishing || isDestroyed) {
+                    return@requestNetwork
+                }
+                val wifiBuilder = AlertDialog.Builder(this)
+                wifiBuilder.setTitle("Connecting to WLAN")
+                wifiBuilder.setMessage("Waiting for '$ssid' ...")
+                wifiBuilder.setCancelable(false)
+                wifiBuilder.setNegativeButton(android.R.string.cancel) { dialog: DialogInterface, _: Int ->
+                    dialog.cancel()
+                }
+                wifiBuilder.setOnCancelListener {
+                    pendingWifiDoorId = -1
+                    pendingWifiDialog = null
+                    WifiTools.releaseNetwork()
+                    changeUI(StateCode.DISABLED)
+                }
+                pendingWifiDialog = wifiBuilder.show()
+            },
+            onRetry = { ssid, attempt ->
+                (pendingWifiDialog as? AlertDialog)?.setMessage("Waiting for '$ssid' ... (retry $attempt)")
+            },
+            onConnected = {
+                pendingWifiDialog?.dismiss()
+                pendingWifiDialog = null
+                pendingWifiDoorId = -1
+                // now that we are connected, run the action
+                if (getSelectedDoor()?.id == door.id) {
+                    callRequestHandler(action)
+                }
+            },
+            onFailed = { msg ->
+                Log.d(TAG, msg)
+                pendingWifiDialog?.dismiss()
+                pendingWifiDialog = null
+                pendingWifiDoorId = -1
+                showWifiIgnoreDialog(door, action)
+            }
+        )
+        return false
+    }
+
+    private fun showWifiIgnoreDialog(door: Door, action: Action) {
+        if (isFinishing || isDestroyed || getSelectedDoor()?.id != door.id) {
+            return
+        }
+
+        val ssids = door.getWiFiSSIDs()
+        val current_ssid = WifiTools.getCurrentSSID()
+
+        val message = if (WifiTools.isConnected()) {
+            if (ssids.isNotEmpty() && !WifiTools.matchSSID(ssids, current_ssid)) {
+                "Connected to wrong network ('$current_ssid') - ignore?"
+            } else {
+                null
+            }
+        } else {
+            "WiFi disabled - ignore?"
+        }
+
+        if (message == null) {
+            changeUI(StateCode.DISABLED)
+            return
+        }
+
+        builder.setTitle(if (WifiTools.isConnected()) "Wrong WiFi" else "WiFi Disabled")
+        builder.setMessage(message)
+        builder.setPositiveButton(R.string.yes) { dialog: DialogInterface, _: Int ->
+            ignore_wifi_check_for_door_id = door.id
+            // trigger again
+            callRequestHandler(action)
+            dialog.cancel()
+        }
+        builder.setNegativeButton(R.string.no) { dialog: DialogInterface, _: Int -> dialog.cancel() }
+        builder.show()
+    }
+
+    private fun hasLocationPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    // Location permission is needed to trigger WiFi scans (finds the door WiFi
+    // sooner) and to read the WiFi SSID. The action continues either way.
+    private val requestLocationForResult = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val action = pendingPermissionAction
+        pendingPermissionAction = null
+
+        if (results.values.none { it }) {
+            showMessage(R.string.missing_location_permission)
+        }
+
+        if (action != null) {
+            callRequestHandler(action)
+        }
     }
 
     private fun checkSshPassphrase(door: Door, action: Action): Boolean {
