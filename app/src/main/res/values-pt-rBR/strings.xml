@@ -51,6 +51,7 @@
     <string name="manage_tls_client_keypair">Gerenciar chave privada do cliente</string>
     <string name="manage_tls_server_certificate">Gerenciar certificado de servidor TLS</string>
     <string name="menu_about">Sobre</string>
+    <string name="missing_location_permission">Sem a permissão de localização, a conexão com o Wi-Fi pode demorar mais.</string>
     <string name="missing_bluetooth_permission">Permissões de varredura de Bluetooth necessárias para usar o Bluetooth.</string>
     <string name="missing_camera_permission">Permissões de câmera necessárias para leitura de código QR.</string>
     <string name="no">Não</string>
